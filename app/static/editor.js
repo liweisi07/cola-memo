@@ -60,6 +60,90 @@
     });
   }
 
+  // ---- 另存为：自己选文件夹、改文件名，把正在编辑的内容另存一份 ----
+  // saveAsFolder 是发给服务端的 folder：'' 表示当前笔记文件夹
+  // （服务端按这个口径校验 /vol* 路径；显示时用 default_folder 补齐）。
+  var saveAsFolder = '', saveAsBrowsePath = '';
+  function openSaveAs() {
+    hide($('saveas-browse-box'));
+    api('/api/settings').then(function (d) {
+      saveAsFolder = d.notes_folder || '';
+      $('saveas-folder').textContent =
+        d.notes_folder || d.default_folder || '';
+      $('saveas-name').value = noteTitle + ' (副本).' + noteFormat;
+      show($('saveas-box'));
+      $('saveas-name').focus();
+      $('saveas-name').select();
+    }).catch(function (e) {
+      if (e.message !== 'unauth') flash(errEl, '打不开另存为，请检查网络');
+    });
+  }
+  function doSaveAs(overwrite) {
+    var name = $('saveas-name').value;
+    return api('/api/notes/' + noteId + '/save-as', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder: saveAsFolder, name: name,
+                             content: editor.value, overwrite: overwrite })
+    }).then(function (d) {
+      if (d.ok) {
+        hide($('saveas-box'));
+        if (d.in_library && d.id) {
+          // 副本在笔记文件夹里：切过去继续编辑副本。
+          var base = (d.path || '').split('/').pop();
+          var stem = base.replace(/\.(md|txt)$/i, '');
+          var fmt = (/\.txt$/i.test(base)) ? 'txt' : 'md';
+          noteId = d.id;
+          history.replaceState(null, '', '/edit?id=' + d.id);
+          noteTitle = stem;
+          noteFormat = fmt;
+          titleEl.textContent = '📝 ' + stem;
+          metaEl.textContent = fmt.toUpperCase() + ' · 上次修改 刚刚';
+          $('mode-preview').textContent =
+            fmt === 'txt' ? '预览（纯文本）' : '预览';
+          dirty = false;
+          flash(okEl, '已另存为《' + stem + '》，正在编辑副本');
+        } else {
+          // 存到别处：留在原笔记继续编，原文件没动过。
+          flash(okEl, '已另存为 ' + d.path);
+        }
+        return true;
+      }
+      if (d.exists) {
+        if (confirm('文件已存在，覆盖？')) return doSaveAs(true);
+        return false;
+      }
+      flash(errEl, d.error || '另存为失败');
+      return false;
+    });
+  }
+  function loadSaveAsBrowse(path) {
+    api('/api/browse?path=' + encodeURIComponent(path)).then(function (d) {
+      if (!d.ok) {
+        $('saveas-browse-crumb').textContent = d.error || '打不开';
+        $('saveas-browse-list').innerHTML = '';
+        return;
+      }
+      saveAsBrowsePath = d.path;
+      $('saveas-browse-crumb').textContent =
+        d.path ? ('当前：' + d.path) : '存储卷：';
+      var ul = $('saveas-browse-list');
+      ul.innerHTML = '';
+      d.entries.forEach(function (e) {
+        var li = document.createElement('li');
+        li.textContent = '📁 ' + e.name;
+        li.addEventListener('click', function () { loadSaveAsBrowse(e.path); });
+        ul.appendChild(li);
+      });
+      if (!d.entries.length) {
+        var li = document.createElement('li');
+        li.textContent = '（空文件夹）';
+        li.style.color = '#8c8c8c';
+        ul.appendChild(li);
+      }
+    });
+  }
+
   noteId = qs('id');
   if (!noteId) { location.href = '/'; return; }
 
@@ -86,6 +170,29 @@
   $('mode-edit').addEventListener('click', function () { setMode('edit'); });
   $('mode-preview').addEventListener('click', function () { setMode('preview'); });
   $('btn-save').addEventListener('click', save);
+  $('btn-save-as').addEventListener('click', openSaveAs);
+  $('btn-saveas-cancel').addEventListener('click', function () {
+    hide($('saveas-box'));
+  });
+  $('btn-saveas-confirm').addEventListener('click', function () {
+    doSaveAs(false);
+  });
+  $('btn-saveas-browse').addEventListener('click', function () {
+    show($('saveas-browse-box'));
+    saveAsBrowsePath = '';
+    loadSaveAsBrowse('');
+  });
+  $('btn-saveas-browse-up').addEventListener('click', function () {
+    var parts = saveAsBrowsePath.split('/').filter(Boolean);
+    parts.pop();
+    loadSaveAsBrowse(parts.length ? '/' + parts.join('/') : '');
+  });
+  $('btn-saveas-browse-use').addEventListener('click', function () {
+    if (!saveAsBrowsePath) { flash(errEl, '请先选一个文件夹'); return; }
+    saveAsFolder = saveAsBrowsePath;
+    $('saveas-folder').textContent = saveAsBrowsePath;
+    hide($('saveas-browse-box'));
+  });
   $('btn-back').addEventListener('click', function () {
     if (dirty && !confirm('有未保存的修改，确定离开吗？')) return;
     location.href = '/';

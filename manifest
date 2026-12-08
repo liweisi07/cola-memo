@@ -1,5 +1,5 @@
 appname=cola-memo
-version=1.0.0
+version=1.0.1
 display_name=可乐备忘
 desc=小而全的备忘录：Markdown 与纯文本笔记直接新建、全文编辑、实时预览；可导入 .md/.txt/.docx/.xlsx，也能把任意笔记导出为 .md/.txt/.docx/.xlsx；笔记存在 NAS 本地，手机和电脑用浏览器在局域网内打开就能记。
 source=thirdparty
@@ -13,4 +13,4 @@ desktop_applaunchname=cola-memo.main
 service_port=18092
 checkport=true
 ctl_stop=true
-changelog=1.0.0 首版：笔记列表（搜索、置顶、按修改时间排序）、新建/重命名/删除（删进回收站，可恢复）、Markdown 与纯文本全文编辑、Markdown 实时预览（自研离线渲染器，无外网依赖）、导入 .md/.txt/.docx/.xlsx、导出 .md/.txt/.docx/.xlsx（导出后可用本应用重新导入，文字一致）、笔记文件夹可设到 /vol* 存储卷、账号密码登录（默认 admin/admin）、手机优先界面与 PWA。
+changelog=1.0.1：编辑页加“另存为”：可以自己选文件夹、改文件名，把正在编辑的内容另存一份；目标文件已存在时会先提示，确认后覆盖。

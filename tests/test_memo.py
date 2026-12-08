@@ -4,9 +4,11 @@
 Covers: docx export -> import round-trip (text identical), xlsx
 export -> import round-trip (table identical), Markdown table
 parse/render, /vol* path validation (traversal / off-volume /
-symlink escape rejected), login auth, notes CRUD + trash, multipart
-upload parsing, and a live HTTP smoke test (login -> create -> save
--> export docx -> import -> delete -> restore -> logout).
+symlink escape rejected), login auth, notes CRUD + trash, save-as
+(in/out of library, folder & filename validation, exists/overwrite,
+content param wins over disk), multipart upload parsing, and a live
+HTTP smoke test (login -> create -> save -> export docx -> import ->
+delete -> restore -> logout).
 
 Run: python3 tests/run_tests.py  (or: python3 -m unittest discover -s tests)
 """
@@ -453,6 +455,157 @@ class NotesCrudTest(unittest.TestCase):
         self.assertEqual(parts[0][2], b"# hi")
         with self.assertRaises(ValueError):
             self.app.parse_multipart(b"garbage", boundary)
+
+
+class SaveAsTest(unittest.TestCase):
+    """save_note_as: copy a note to a chosen /vol* folder.
+
+    Each test gets fresh library/other/sub folders under the fake
+    /vol99 volume, so files from one test can never collide with
+    another test's "already exists" checks.
+    """
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(VOL, ignore_errors=True)
+
+    def setUp(self):
+        import uuid
+        tag = uuid.uuid4().hex[:8]
+        self.lib = VOL + "/1000/备忘-" + tag
+        self.other = VOL + "/1000/其他-" + tag
+        self.sub = VOL + "/1000/子文件夹-" + tag
+        for d in (self.lib, self.other, self.sub):
+            os.makedirs(d, exist_ok=True)
+        self.data_dir = tempfile.mkdtemp(prefix="cola-test-")
+        self.app = _load_app(self.data_dir)
+        with self.app._config_lock:
+            self.app._config["notes_folder"] = self.lib
+        note_id, err = self.app.create_note("原笔记", "md")
+        self.assertEqual(err, "")
+        self.note_id = note_id
+        self.assertEqual(self.app.save_note_content(
+            note_id, "# 原笔记\n磁盘上的内容\n"), "")
+
+    def tearDown(self):
+        shutil.rmtree(self.data_dir, ignore_errors=True)
+        for d in (self.lib, self.other, self.sub):
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_save_as_in_library(self):
+        result, err, exists = self.app.save_note_as(
+            self.note_id, self.lib, "原笔记 (副本).md", None, False)
+        self.assertEqual(err, "")
+        self.assertFalse(exists)
+        self.assertTrue(result["in_library"])
+        self.assertEqual(result["id"],
+                         self.app.note_id_for("原笔记 (副本).md"))
+        self.assertEqual(result["path"],
+                         self.lib + "/原笔记 (副本).md")
+        with open(result["path"], encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "# 原笔记\n磁盘上的内容\n")
+        notes, _ = self.app.list_notes()
+        self.assertEqual({n["title"] for n in notes},
+                         {"原笔记", "原笔记 (副本)"})
+
+    def test_save_as_outside_library(self):
+        result, err, exists = self.app.save_note_as(
+            self.note_id, self.other, "副本.md", "编辑器里的新内容\n",
+            False)
+        self.assertEqual(err, "")
+        self.assertFalse(exists)
+        self.assertFalse(result["in_library"])
+        self.assertIsNone(result["id"])
+        self.assertEqual(result["path"], self.other + "/副本.md")
+        with open(result["path"], encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "编辑器里的新内容\n")
+        # The copy outside the library does not show in the list,
+        # and the original note is untouched.
+        notes, _ = self.app.list_notes()
+        self.assertEqual([n["title"] for n in notes], ["原笔记"])
+        full, _t, _f = self.app.find_note(self.note_id)
+        with open(full, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "# 原笔记\n磁盘上的内容\n")
+
+    def test_save_as_to_subfolder_not_listed(self):
+        result, err, _exists = self.app.save_note_as(
+            self.note_id, self.sub, "副本.md", None, False)
+        self.assertEqual(err, "")
+        self.assertTrue(result["in_library"] is False)
+        notes, _ = self.app.list_notes()
+        self.assertEqual([n["title"] for n in notes], ["原笔记"])
+
+    def test_empty_folder_means_library(self):
+        result, err, _exists = self.app.save_note_as(
+            self.note_id, "", "副本.md", None, False)
+        self.assertEqual(err, "")
+        self.assertTrue(result["in_library"])
+        self.assertEqual(result["path"], self.lib + "/副本.md")
+
+    def test_folder_traversal_and_off_volume_rejected(self):
+        for bad in (VOL + "/1000/../../etc", "/tmp", "/etc",
+                    VOL + "/1000/不存在"):
+            _r, err, exists = self.app.save_note_as(
+                self.note_id, bad, "副本.md", None, False)
+            self.assertNotEqual(err, "", bad)
+            self.assertFalse(exists)
+
+    def test_bad_filename_rejected(self):
+        for bad in ("a/b.md", "a\\b.md", "   ", "***", "x.docx",
+                    "x.pdf"):
+            _r, err, exists = self.app.save_note_as(
+                self.note_id, self.other, bad, None, False)
+            self.assertNotEqual(err, "", repr(bad))
+            self.assertFalse(exists)
+
+    def test_bad_chars_stripped(self):
+        result, err, _exists = self.app.save_note_as(
+            self.note_id, self.other, "a:b*c?.md", None, False)
+        self.assertEqual(err, "")
+        self.assertEqual(result["path"], self.other + "/abc.md")
+
+    def test_no_suffix_gets_source_suffix(self):
+        result, err, _exists = self.app.save_note_as(
+            self.note_id, self.other, "无后缀副本", None, False)
+        self.assertEqual(err, "")
+        self.assertEqual(result["path"], self.other + "/无后缀副本.md")
+        txt_id, _ = self.app.create_note("纯文本", "txt")
+        result, err, _exists = self.app.save_note_as(
+            txt_id, self.other, "文本副本", None, False)
+        self.assertEqual(err, "")
+        self.assertEqual(result["path"], self.other + "/文本副本.txt")
+
+    def test_exists_without_overwrite_then_overwrite(self):
+        _r, err, exists = self.app.save_note_as(
+            self.note_id, self.other, "副本.md", "第一版\n", False)
+        self.assertEqual(err, "")
+        self.assertFalse(exists)
+        result, err, exists = self.app.save_note_as(
+            self.note_id, self.other, "副本.md", "第二版\n", False)
+        self.assertEqual(err, "文件已存在")
+        self.assertTrue(exists)
+        self.assertIsNone(result)
+        with open(self.other + "/副本.md", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "第一版\n")
+        result, err, exists = self.app.save_note_as(
+            self.note_id, self.other, "副本.md", "第二版\n", True)
+        self.assertEqual(err, "")
+        self.assertFalse(exists)
+        with open(self.other + "/副本.md", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "第二版\n")
+
+    def test_content_param_wins_over_disk(self):
+        result, err, _exists = self.app.save_note_as(
+            self.note_id, self.other, "副本.md", "编辑器新内容\n", False)
+        self.assertEqual(err, "")
+        with open(result["path"], encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "编辑器新内容\n")
+
+    def test_unknown_note(self):
+        _r, err, exists = self.app.save_note_as(
+            "0" * 16, self.other, "副本.md", None, False)
+        self.assertNotEqual(err, "")
+        self.assertFalse(exists)
 
 
 class ServerSmokeTest(unittest.TestCase):

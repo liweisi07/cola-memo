@@ -112,3 +112,11 @@ input:focus, textarea:focus { outline: none; border-color: #1677ff;
 .browse-list li:hover { color: #1677ff; }
 .browse-crumb { font-size: 13px; color: #595959; word-break: break-all;
   margin-bottom: 8px; }
+
+/* 弹窗（另存为） */
+.dialog-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .45);
+  z-index: 50; display: flex; align-items: flex-start; justify-content: center;
+  padding: 24px 14px; overflow-y: auto; }
+.dialog { background: #fff; border-radius: 12px; padding: 16px;
+  width: 100%; max-width: 560px; }
+.dialog h2 { font-size: 17px; margin: 0 0 12px; }

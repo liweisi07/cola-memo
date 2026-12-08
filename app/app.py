@@ -51,7 +51,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 APPNAME = "cola-memo"
 DEFAULT_PORT = 18092
 SESSION_COOKIE = "cola_memo_session"
@@ -652,6 +652,79 @@ def save_note_content(note_id, content):
     except OSError as exc:
         return "保存失败：%s" % exc
     return ""
+
+
+def save_note_as(note_id, folder, name, content, overwrite):
+    """Save a copy of a note to a chosen folder ("另存为").
+
+    Returns (result, error, exists):
+    - result: {"path": full target path, "in_library": bool,
+               "id": new note id or None} on success;
+    - error: "" on success;
+    - exists: True when the target file already exists and overwrite
+      is falsy (nothing was written; the caller should ask the user
+      whether to overwrite).
+
+    Rules:
+    - folder must pass validate_notes_folder (an /vol* volume dir
+      that exists; traversal and symlink escapes are rejected).
+      Empty folder means the current notes folder.
+    - name: leading/trailing spaces stripped; "/" "\" and NUL are
+      rejected outright; other illegal characters are stripped with
+      the same _BAD_FILENAME_RE as sanitize_title; empty after that
+      is rejected; a missing .md/.txt suffix is filled in with the
+      source note's suffix; any other suffix is rejected.
+    - content: when given it wins (the text being edited); when
+      None the content on disk is copied.
+    - in_library is True when the target folder is the notes folder
+      itself (realpath comparison); only then does the copy show up
+      in the notes list, with id = note_id_for(filename).
+    """
+    full, _title, fmt = find_note(note_id)
+    if not full:
+        return None, "找不到这条笔记", False
+    folder = (folder or "").strip()
+    if folder:
+        canonical, verr = validate_notes_folder(folder)
+        if verr:
+            return None, verr, False
+    else:
+        canonical, verr = notes_dir()
+        if verr:
+            return None, verr, False
+    if content is None:
+        try:
+            content = _read_text_file(full)
+        except OSError as exc:
+            return None, "打不开这条笔记：%s" % exc, False
+    if not isinstance(content, str):
+        return None, "内容无效", False
+    name = (name or "").strip()
+    if "/" in name or "\\" in name or "\x00" in name:
+        return None, "文件名不能包含 / 或 \\", False
+    name = _BAD_FILENAME_RE.sub("", name)
+    name = name.strip(". ")
+    if not name:
+        return None, "文件名不能为空", False
+    stem, ext = os.path.splitext(name)
+    ext = ext.lower()
+    if ext and ext not in NOTE_EXTS:
+        return None, "另存为只支持 .md 或 .txt", False
+    if not ext:
+        ext = "." + fmt
+        name = stem + ext
+    target = os.path.join(canonical, name)
+    if os.path.exists(target) and not overwrite:
+        return None, "文件已存在", True
+    try:
+        _atomic_write(target, content.encode("utf-8"))
+    except OSError as exc:
+        return None, "另存为失败：%s" % exc, False
+    lib_folder, _err = notes_dir()
+    in_library = (canonical == lib_folder)
+    note_id_new = note_id_for(name) if in_library else None
+    return {"path": target, "in_library": in_library,
+            "id": note_id_new}, "", False
 
 
 def rename_note(note_id, title):
@@ -1654,6 +1727,8 @@ class Handler(BaseHTTPRequestHandler):
                 note_id, action = parts
                 if action == "save":
                     self._do_save_note(note_id)
+                elif action == "save-as":
+                    self._do_save_as_note(note_id)
                 elif action == "rename":
                     self._do_rename_note(note_id)
                 elif action == "pin":
@@ -1763,6 +1838,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         error = save_note_content(note_id, data.get("content"))
         send_json(self, {"ok": not error, "error": error})
+
+    def _do_save_as_note(self, note_id):
+        try:
+            data = self._read_json()
+        except ValueError as exc:
+            send_json(self, {"ok": False, "error": str(exc)}, status=400)
+            return
+        result, error, exists = save_note_as(
+            note_id, data.get("folder"), data.get("name"),
+            data.get("content"), bool(data.get("overwrite")))
+        if error:
+            send_json(self, {"ok": False, "error": error,
+                             "exists": exists})
+            return
+        send_json(self, {"ok": True, "path": result["path"],
+                         "in_library": result["in_library"],
+                         "id": result["id"]})
 
     def _do_rename_note(self, note_id):
         try:
