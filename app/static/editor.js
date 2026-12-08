@@ -61,15 +61,18 @@
   }
 
   // ---- 另存为：自己选文件夹、改文件名，把正在编辑的内容另存一份 ----
-  // saveAsFolder 是发给服务端的 folder：'' 表示当前笔记文件夹
-  // （服务端按这个口径校验 /vol* 路径；显示时用 default_folder 补齐）。
-  var saveAsFolder = '', saveAsBrowsePath = '';
+  // saveAsTarget 是对话框里显示的目标文件夹（默认值三级：
+  // 另存为默认文件夹 → 笔记文件夹 → 应用数据目录）。
+  // saveAsFolder 是发给服务端的 folder：选中笔记文件夹本身就发 ''，
+  // 选了别的就发真实路径。
+  var saveAsFolder = '', saveAsBrowsePath = '', saveAsTarget = '';
   function openSaveAs() {
     hide($('saveas-browse-box'));
     api('/api/settings').then(function (d) {
-      saveAsFolder = d.notes_folder || '';
-      $('saveas-folder').textContent =
-        d.notes_folder || d.default_folder || '';
+      var notesDir = d.notes_folder || d.default_folder || '';
+      saveAsTarget = d.save_as_folder || notesDir;
+      saveAsFolder = (saveAsTarget === notesDir) ? '' : saveAsTarget;
+      $('saveas-folder').textContent = saveAsTarget;
       $('saveas-name').value = noteTitle + ' (副本).' + noteFormat;
       show($('saveas-box'));
       $('saveas-name').focus();
@@ -117,30 +120,49 @@
       return false;
     });
   }
+  function renderBrowseList(ul, entries, onOpen) {
+    ul.innerHTML = '';
+    entries.forEach(function (e) {
+      var li = document.createElement('li');
+      li.className = 'browse-row';
+      var name = document.createElement('span');
+      name.textContent = '📁 ' + e.name;
+      var arrow = document.createElement('span');
+      arrow.className = 'arrow';
+      arrow.textContent = '›';
+      li.appendChild(name);
+      li.appendChild(arrow);
+      li.addEventListener('click', function () { onOpen(e.path); });
+      ul.appendChild(li);
+    });
+    if (!entries.length) {
+      var li = document.createElement('li');
+      li.className = 'empty-row';
+      li.textContent = '这个文件夹是空的';
+      ul.appendChild(li);
+    }
+  }
+  function updateSaveAsBrowseButtons() {
+    // 没进到任何文件夹时（存储卷列表），上级和“就用这个文件夹”都点不了。
+    $('btn-saveas-browse-up').disabled = !saveAsBrowsePath;
+    $('btn-saveas-browse-use').disabled = !saveAsBrowsePath;
+  }
   function loadSaveAsBrowse(path) {
     api('/api/browse?path=' + encodeURIComponent(path)).then(function (d) {
       if (!d.ok) {
-        $('saveas-browse-crumb').textContent = d.error || '打不开';
-        $('saveas-browse-list').innerHTML = '';
+        // 只当一行提示出现：列表保留上一次的内容，当前路径也不变。
+        var errBox = $('saveas-browse-error');
+        errBox.textContent = d.message || d.error || '打不开';
+        show(errBox);
+        updateSaveAsBrowseButtons();
         return;
       }
+      hide($('saveas-browse-error'));
       saveAsBrowsePath = d.path;
       $('saveas-browse-crumb').textContent =
         d.path ? ('当前：' + d.path) : '存储卷：';
-      var ul = $('saveas-browse-list');
-      ul.innerHTML = '';
-      d.entries.forEach(function (e) {
-        var li = document.createElement('li');
-        li.textContent = '📁 ' + e.name;
-        li.addEventListener('click', function () { loadSaveAsBrowse(e.path); });
-        ul.appendChild(li);
-      });
-      if (!d.entries.length) {
-        var li = document.createElement('li');
-        li.textContent = '（空文件夹）';
-        li.style.color = '#8c8c8c';
-        ul.appendChild(li);
-      }
+      renderBrowseList($('saveas-browse-list'), d.entries, loadSaveAsBrowse);
+      updateSaveAsBrowseButtons();
     });
   }
 
@@ -179,8 +201,22 @@
   });
   $('btn-saveas-browse').addEventListener('click', function () {
     show($('saveas-browse-box'));
-    saveAsBrowsePath = '';
-    loadSaveAsBrowse('');
+    hide($('saveas-browse-error'));
+    // 从当前目标文件夹开始（那一层应用自己能列出），不用从卷根目录重走。
+    loadSaveAsBrowse(saveAsFolder || saveAsTarget);
+  });
+  $('btn-saveas-browse-go').addEventListener('click', function () {
+    var p = $('saveas-browse-goto').value.trim();
+    if (!p) {
+      var errBox = $('saveas-browse-error');
+      errBox.textContent = '请输入完整路径，如 /vol1/1000/备忘';
+      show(errBox);
+      return;
+    }
+    loadSaveAsBrowse(p);
+  });
+  $('saveas-browse-goto').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('btn-saveas-browse-go').click(); }
   });
   $('btn-saveas-browse-up').addEventListener('click', function () {
     var parts = saveAsBrowsePath.split('/').filter(Boolean);

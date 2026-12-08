@@ -38,26 +38,31 @@
       <h2>另存为</h2>
       <div class="field">
         <label>目标文件夹</label>
-        <div class="muted" id="saveas-folder" style="word-break:break-all;"></div>
+        <div class="path-row" id="saveas-folder"></div>
         <div class="toolbar" style="margin-top:8px;">
           <button class="btn ghost small" id="btn-saveas-browse" type="button">浏览…</button>
         </div>
         <div id="saveas-browse-box" class="hidden">
           <div class="browse-crumb" id="saveas-browse-crumb"></div>
+          <div id="saveas-browse-error" class="error hidden"></div>
+          <div class="browse-goto">
+            <input type="text" id="saveas-browse-goto" placeholder="/vol1/1000/备忘">
+            <button class="btn ghost small" id="btn-saveas-browse-go" type="button">前往</button>
+          </div>
           <ul class="browse-list" id="saveas-browse-list"></ul>
           <div class="toolbar" style="margin-top:8px;">
             <button class="btn ghost small" id="btn-saveas-browse-up" type="button">↑ 上一级</button>
             <button class="btn small" id="btn-saveas-browse-use" type="button">就用这个文件夹</button>
           </div>
         </div>
-        <div class="hint">只能存到 NAS 存储卷下的文件夹；存到笔记文件夹里的副本会出现在列表中，存到子文件夹或其它文件夹的不出现。</div>
+        <div class="hint">只能存到 NAS 存储卷下的文件夹；存到笔记文件夹里的副本会出现在列表中。/vol1、@appdata 这类系统目录点不进去时，直接在上面输入完整路径前往。</div>
       </div>
       <div class="field">
         <label for="saveas-name">文件名</label>
         <input type="text" id="saveas-name">
         <div class="hint">只支持 .md 或 .txt；不写后缀会自动补上当前笔记的后缀。</div>
       </div>
-      <div class="toolbar">
+      <div class="toolbar dialog-footer">
         <button class="btn" id="btn-saveas-confirm" type="button">保存</button>
         <button class="btn ghost" id="btn-saveas-cancel" type="button">取消</button>
       </div>

@@ -110,13 +110,30 @@ input:focus, textarea:focus { outline: none; border-color: #1677ff;
 .browse-list li { padding: 10px 4px; border-bottom: 1px solid #f0f0f0;
   cursor: pointer; }
 .browse-list li:hover { color: #1677ff; }
+.browse-list li.browse-row { display: flex; align-items: center;
+  justify-content: space-between; gap: 8px; }
+.browse-list li.browse-row .arrow { color: #bfbfbf; font-size: 18px;
+  flex: none; }
+.browse-list li.empty-row { cursor: default; color: #8c8c8c; }
+.browse-list li.empty-row:hover { color: #8c8c8c; }
 .browse-crumb { font-size: 13px; color: #595959; word-break: break-all;
   margin-bottom: 8px; }
+.browse-goto { display: flex; gap: 8px; margin: 8px 0; }
+.browse-goto input[type="text"] { flex: 1; min-width: 0; }
+
+/* 目标文件夹路径行（带底色，长路径自动换行） */
+.path-row { background: #f5f5f5; border: 1px solid #e8e8e8;
+  border-radius: 8px; padding: 8px 10px; font-size: 13px;
+  word-break: break-all; }
 
 /* 弹窗（另存为） */
 .dialog-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .45);
   z-index: 50; display: flex; align-items: flex-start; justify-content: center;
   padding: 24px 14px; overflow-y: auto; }
 .dialog { background: #fff; border-radius: 12px; padding: 16px;
-  width: 100%; max-width: 560px; }
+  width: 100%; max-width: 560px; max-height: calc(100vh - 48px);
+  overflow-y: auto; }
 .dialog h2 { font-size: 17px; margin: 0 0 12px; }
+/* 保存/取消固定在对话框底部，小屏滚动时也看得见 */
+.dialog-footer { position: sticky; bottom: 0; background: #fff;
+  padding-top: 10px; margin-bottom: 0; }

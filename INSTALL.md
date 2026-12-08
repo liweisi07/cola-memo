@@ -1,4 +1,4 @@
-# 可乐备忘 cola-memo 1.0.1（飞牛 FnOS 应用）
+# 可乐备忘 cola-memo 1.0.2（飞牛 FnOS 应用）
 
 小而全的备忘录：Markdown 与纯文本笔记直接新建、全文编辑、实时预览；
 可导入 .md/.txt/.docx/.xlsx，也能把任意笔记导出为 .md/.txt/.docx/.xlsx；
@@ -24,7 +24,7 @@
 ## 安装
 
 1. 飞牛应用中心 → 手动安装，选择对应架构的包：ARM 选
-   `cola-memo-1.0.1-arm64.fpk`，x86 选 `cola-memo-1.0.1-x86_64.fpk`。
+   `cola-memo-1.0.2-arm64.fpk`，x86 选 `cola-memo-1.0.2-x86_64.fpk`。
    需要先装好 Python（应用中心里的 Python 工具）；安装向导会问服务端口
    （默认 18092）。
 2. 打开备忘录：浏览器访问 `http://NAS-IP:18092`（改了端口就用新端口；
@@ -54,6 +54,7 @@
 
 ## 版本
 
+- 1.0.2：修浏览框 permission 报错与另存为对话框 UI；设置页新增“另存为默认文件夹”，见 README。
 - 1.0.1：编辑页加“另存为”，见 README。
 - 1.0.0 首版：见 README。
 

@@ -51,7 +51,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 APPNAME = "cola-memo"
 DEFAULT_PORT = 18092
 SESSION_COOKIE = "cola_memo_session"
@@ -101,7 +101,7 @@ def resolve_port():
 # --------------------------------------------------------------------------
 
 _config_lock = threading.Lock()
-_config = {"notes_folder": ""}
+_config = {"notes_folder": "", "save_as_folder": ""}
 
 _meta_lock = threading.Lock()
 _meta = {"pinned": {}, "trash": {}}
@@ -125,6 +125,10 @@ def load_config():
             if isinstance(data.get("notes_folder"), str):
                 with _config_lock:
                     _config["notes_folder"] = data["notes_folder"].strip()
+            if isinstance(data.get("save_as_folder"), str):
+                with _config_lock:
+                    _config["save_as_folder"] = \
+                        data["save_as_folder"].strip()
             if _valid_auth(data.get("auth")):
                 with _config_lock:
                     _config["auth"] = data["auth"]
@@ -376,7 +380,10 @@ def browse_dirs(path):
              "entries": [{"name": str, "path": str}], "can_select": bool}
     or {"ok": False, "error": str}. Error "permission" means the app
     account cannot read that folder (the user must grant it read
-    access in 飞牛文件管理 first).
+    access in 飞牛文件管理 first); on permission errors a human
+    readable "message" is included too, worded by where the folder
+    sits: the /vol<N> volume root itself, inside /vol*/@appdata,
+    or an ordinary folder.
 
     Rules: path "" lists the existing /vol<N> volumes; otherwise the
     realpath must be a directory under a /vol<N> volume (same
@@ -411,7 +418,21 @@ def browse_dirs(path):
     try:
         items = list(os.scandir(real))
     except PermissionError:
-        return {"ok": False, "error": "permission", "path": real}
+        if real == vol_root:
+            # 卷根目录本身：这台 NAS 上应用账号没有列出卷内容的权限，
+            # 只能靠直接输完整路径进出自己有权限的子文件夹。
+            message = ("这个存储卷打不开列表：飞牛没有给应用列出 %s 内容的权限。"
+                       "可以直接在下面输入完整路径前往，比如 %s/1000/备忘。"
+                       % (vol_root, vol_root))
+        elif "@appdata" in real.split("/"):
+            message = ("这个文件夹打不开：飞牛的 @appdata 是系统目录，应用没有权限"
+                       "列出里面的内容。可以直接在下面输入完整路径前往，或返回上级"
+                       "选别的文件夹。")
+        else:
+            message = ("这个文件夹打不开：应用账号没有读取权限。请在飞牛文件管理里"
+                       "给 cola-memo 账号开读取权限，或返回上级选别的文件夹。")
+        return {"ok": False, "error": "permission", "path": real,
+                "message": message}
     except OSError:
         return {"ok": False, "error": "打不开该文件夹：%s" % path}
     entries = []
@@ -1678,6 +1699,8 @@ class Handler(BaseHTTPRequestHandler):
             ok, error, writable = folder_status()
             send_json(self, {
                 "notes_folder": get_config_copy().get("notes_folder") or "",
+                "save_as_folder":
+                    get_config_copy().get("save_as_folder") or "",
                 "default_folder": DEFAULT_NOTES_DIR,
                 "readable": ok,
                 "writable": writable,
@@ -1885,8 +1908,19 @@ class Handler(BaseHTTPRequestHandler):
         if verr:
             send_json(self, {"ok": False, "error": verr}, status=400)
             return
+        # 另存为默认文件夹：不传保持原值；传了（含空）先校验再保存，
+        # 空表示不设置，填了必须是已存在的 /vol* 文件夹。
+        if "save_as_folder" in data:
+            save_as = (data.get("save_as_folder") or "").strip()
+            save_as_canonical, verr2 = validate_notes_folder(save_as)
+            if verr2:
+                send_json(self, {"ok": False, "error": verr2}, status=400)
+                return
+        else:
+            save_as_canonical = get_config_copy().get("save_as_folder") or ""
         with _config_lock:
             _config["notes_folder"] = canonical
+            _config["save_as_folder"] = save_as_canonical
         save_config()
         ok, status_error, writable = folder_status()
         send_json(self, {"ok": True, "readable": ok,

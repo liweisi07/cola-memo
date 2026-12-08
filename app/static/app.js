@@ -192,6 +192,7 @@
   function loadSettings() {
     api('/api/settings').then(function (d) {
       $('notes-folder').value = d.notes_folder || '';
+      $('save-as-folder').value = d.save_as_folder || '';
       var st = $('folder-status');
       if (d.error) st.textContent = '状态：' + d.error;
       else st.textContent = '状态：笔记文件夹可用（' + (d.notes_folder || d.default_folder) + '）';
@@ -206,7 +207,8 @@
     api('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notes_folder: $('notes-folder').value })
+      body: JSON.stringify({ notes_folder: $('notes-folder').value,
+                             save_as_folder: $('save-as-folder').value })
     }).then(function (d) {
       if (d.ok) {
         flash($('settings-ok'), '已保存');
@@ -217,8 +219,22 @@
   });
   $('btn-browse').addEventListener('click', function () {
     show($('browse-box'));
-    browsePath = '';
-    loadBrowse('');
+    hide($('browse-error'));
+    // 从输入框里现有的笔记文件夹开始，空则从存储卷根目录开始。
+    loadBrowse($('notes-folder').value.trim());
+  });
+  $('btn-browse-go').addEventListener('click', function () {
+    var p = $('browse-goto').value.trim();
+    if (!p) {
+      var errBox = $('browse-error');
+      errBox.textContent = '请输入完整路径，如 /vol1/1000/备忘';
+      show(errBox);
+      return;
+    }
+    loadBrowse(p);
+  });
+  $('browse-goto').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('btn-browse-go').click(); }
   });
   $('btn-browse-up').addEventListener('click', function () {
     var parts = browsePath.split('/').filter(Boolean);
@@ -230,29 +246,48 @@
     $('notes-folder').value = browsePath;
     hide($('browse-box'));
   });
+  function renderBrowseList(ul, entries, onOpen) {
+    ul.innerHTML = '';
+    entries.forEach(function (e) {
+      var li = document.createElement('li');
+      li.className = 'browse-row';
+      var name = document.createElement('span');
+      name.textContent = '📁 ' + e.name;
+      var arrow = document.createElement('span');
+      arrow.className = 'arrow';
+      arrow.textContent = '›';
+      li.appendChild(name);
+      li.appendChild(arrow);
+      li.addEventListener('click', function () { onOpen(e.path); });
+      ul.appendChild(li);
+    });
+    if (!entries.length) {
+      var li = document.createElement('li');
+      li.className = 'empty-row';
+      li.textContent = '这个文件夹是空的';
+      ul.appendChild(li);
+    }
+  }
+  function updateBrowseButtons() {
+    // 没进到任何文件夹时（存储卷列表），上级和“就用这个文件夹”都点不了。
+    $('btn-browse-up').disabled = !browsePath;
+    $('btn-browse-use').disabled = !browsePath;
+  }
   function loadBrowse(path) {
     api('/api/browse?path=' + encodeURIComponent(path)).then(function (d) {
       if (!d.ok) {
-        $('browse-crumb').textContent = d.error || '打不开';
-        $('browse-list').innerHTML = '';
+        // 只当一行提示出现：列表保留上一次的内容，当前路径也不变。
+        var errBox = $('browse-error');
+        errBox.textContent = d.message || d.error || '打不开';
+        show(errBox);
+        updateBrowseButtons();
         return;
       }
+      hide($('browse-error'));
       browsePath = d.path;
       $('browse-crumb').textContent = d.path ? ('当前：' + d.path) : '存储卷：';
-      var ul = $('browse-list');
-      ul.innerHTML = '';
-      d.entries.forEach(function (e) {
-        var li = document.createElement('li');
-        li.textContent = '📁 ' + e.name;
-        li.addEventListener('click', function () { loadBrowse(e.path); });
-        ul.appendChild(li);
-      });
-      if (!d.entries.length) {
-        var li = document.createElement('li');
-        li.textContent = '（空文件夹）';
-        li.style.color = '#8c8c8c';
-        ul.appendChild(li);
-      }
+      renderBrowseList($('browse-list'), d.entries, loadBrowse);
+      updateBrowseButtons();
     });
   }
   $('btn-change-pw').addEventListener('click', function () {

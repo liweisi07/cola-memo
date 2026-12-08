@@ -63,12 +63,22 @@
         <input type="text" id="notes-folder" placeholder="/vol1/1000/备忘">
         <div class="hint">只接受 /vol* 存储卷下已存在的文件夹；改到存储卷上时，请先在飞牛文件管理里给 cola-memo 账号该文件夹的读写权限。</div>
       </div>
+      <div class="field">
+        <label for="save-as-folder">另存为默认文件夹（留空 = 笔记文件夹）</label>
+        <input type="text" id="save-as-folder" placeholder="/vol1/1000/备忘">
+        <div class="hint">另存为时默认存到这里；不填就存到笔记文件夹。直接输入完整路径，如 /vol1/1000/备忘。</div>
+      </div>
       <div class="toolbar">
         <button class="btn ghost" id="btn-browse" type="button">浏览…</button>
         <button class="btn" id="btn-save-folder" type="button">保存</button>
       </div>
       <div id="browse-box" class="hidden">
         <div class="browse-crumb" id="browse-crumb"></div>
+        <div id="browse-error" class="error hidden"></div>
+        <div class="browse-goto">
+          <input type="text" id="browse-goto" placeholder="/vol1/1000/备忘">
+          <button class="btn ghost small" id="btn-browse-go" type="button">前往</button>
+        </div>
         <ul class="browse-list" id="browse-list"></ul>
         <div class="toolbar" style="margin-top:8px;">
           <button class="btn ghost small" id="btn-browse-up" type="button">↑ 上一级</button>

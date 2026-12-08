@@ -4,7 +4,9 @@
 Covers: docx export -> import round-trip (text identical), xlsx
 export -> import round-trip (table identical), Markdown table
 parse/render, /vol* path validation (traversal / off-volume /
-symlink escape rejected), login auth, notes CRUD + trash, save-as
+symlink escape rejected), browse permission messages (volume root /
+@appdata / ordinary folder, error code stays "permission"), login
+auth, notes CRUD + trash, save-as
 (in/out of library, folder & filename validation, exists/overwrite,
 content param wins over disk), multipart upload parsing, and a live
 HTTP smoke test (login -> create -> save -> export docx -> import ->
@@ -23,6 +25,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "app"))
@@ -204,6 +207,7 @@ class PathValidationTest(unittest.TestCase):
     def setUpClass(cls):
         os.makedirs(VOL + "/1000/备忘", exist_ok=True)
         os.makedirs(VOL + "/1000/子目录", exist_ok=True)
+        os.makedirs(VOL + "/@appdata/cola-memo/notes", exist_ok=True)
         try:
             os.symlink("/tmp", VOL + "/1000/link-out")
         except FileExistsError:
@@ -282,6 +286,53 @@ class PathValidationTest(unittest.TestCase):
         result = self.app.browse_dirs(VOL + "/1000/备忘")
         self.assertTrue(result["ok"])
         self.assertTrue(result["can_select"])
+
+    def _browse_with_scandir_denied(self, path):
+        """browse_dirs with os.scandir mocked to raise PermissionError
+        for exactly path (real scandir elsewhere). 沙箱是 root 跑，
+        chmod 000 拦不住 root，所以用 mock，不用真改权限。"""
+        real_scandir = os.scandir
+
+        def fake_scandir(p):
+            if os.path.realpath(p) == os.path.realpath(path):
+                raise PermissionError("mocked deny: %s" % p)
+            return real_scandir(p)
+
+        with mock.patch.object(self.app.os, "scandir",
+                               side_effect=fake_scandir):
+            return self.app.browse_dirs(path)
+
+    def test_browse_permission_volume_root_message(self):
+        # 卷根目录本身：应用没有列出卷内容的权限，只能输完整路径进出。
+        result = self._browse_with_scandir_denied(VOL)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "permission")
+        self.assertIn("存储卷打不开列表", result["message"])
+        self.assertIn(VOL, result["message"])
+        self.assertIn("完整路径", result["message"])
+
+    def test_browse_permission_appdata_message(self):
+        result = self._browse_with_scandir_denied(VOL + "/@appdata")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "permission")
+        self.assertIn("@appdata", result["message"])
+        self.assertIn("完整路径", result["message"])
+        self.assertNotIn("存储卷打不开列表", result["message"])
+
+    def test_browse_permission_appdata_deep_message(self):
+        result = self._browse_with_scandir_denied(
+            VOL + "/@appdata/cola-memo")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "permission")
+        self.assertIn("@appdata", result["message"])
+
+    def test_browse_permission_other_folder_message(self):
+        result = self._browse_with_scandir_denied(VOL + "/1000/备忘")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "permission")
+        self.assertIn("读取权限", result["message"])
+        self.assertNotIn("@appdata", result["message"])
+        self.assertNotIn("存储卷打不开列表", result["message"])
 
 
 class AuthTest(unittest.TestCase):
@@ -760,6 +811,55 @@ class ServerSmokeTest(unittest.TestCase):
         self.assertTrue(body["ok"])
         status, body = self._json("GET", "/api/notes")
         self.assertEqual(status, 401)
+
+    def test_settings_save_as_folder(self):
+        """POST /api/settings accepts save_as_folder: invalid paths are
+        rejected (and nothing is saved), empty passes, a valid /vol*
+        folder persists and comes back from GET /api/settings."""
+        import os
+        os.makedirs("/vol99/1000/备忘", exist_ok=True)
+        os.makedirs("/vol99/1000/其它", exist_ok=True)
+        try:
+            status, body = self._json("POST", "/api/login",
+                                      {"username": "admin",
+                                       "password": "admin"})
+            self.assertTrue(body["ok"], body)
+
+            # 卷外路径被拒，且不保存。
+            status, body = self._json(
+                "POST", "/api/settings",
+                {"notes_folder": "", "save_as_folder": "/tmp"})
+            self.assertEqual(status, 400)
+            self.assertFalse(body["ok"])
+            status, body = self._json("GET", "/api/settings")
+            self.assertEqual(body["save_as_folder"], "")
+
+            # 不存在的文件夹被拒。
+            status, body = self._json(
+                "POST", "/api/settings",
+                {"notes_folder": "",
+                 "save_as_folder": "/vol99/1000/不存在"})
+            self.assertEqual(status, 400)
+            self.assertFalse(body["ok"])
+
+            # 空值通过（不设置）。
+            status, body = self._json(
+                "POST", "/api/settings",
+                {"notes_folder": "", "save_as_folder": ""})
+            self.assertTrue(body["ok"], body)
+            status, body = self._json("GET", "/api/settings")
+            self.assertEqual(body["save_as_folder"], "")
+
+            # 合法 /vol* 文件夹保存成功，GET 回显。
+            status, body = self._json(
+                "POST", "/api/settings",
+                {"notes_folder": "",
+                 "save_as_folder": "/vol99/1000/其它"})
+            self.assertTrue(body["ok"], body)
+            status, body = self._json("GET", "/api/settings")
+            self.assertEqual(body["save_as_folder"], "/vol99/1000/其它")
+        finally:
+            shutil.rmtree("/vol99", ignore_errors=True)
 
 
 if __name__ == "__main__":
