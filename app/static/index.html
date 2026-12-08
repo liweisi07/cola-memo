@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101828">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="manifest" href="/manifest.json">
+<title>可乐备忘</title>
+</head>
+<body>
+<header class="topbar">
+  <h1>📝 可乐备忘</h1>
+  <button class="linklike" id="btn-trash" type="button">回收站</button>
+  <button class="linklike" id="btn-settings" type="button">设置</button>
+</header>
+<main class="page">
+
+  <!-- 笔记列表 -->
+  <section id="view-list">
+    <div class="toolbar">
+      <input type="search" id="search" placeholder="搜索标题或内容…" autocomplete="off">
+      <button class="btn" id="btn-new-md" type="button">＋ 新建 MD</button>
+      <button class="btn ghost" id="btn-new-txt" type="button">＋ 新建 TXT</button>
+      <button class="btn ghost" id="btn-import" type="button">导入</button>
+      <input type="file" id="import-file" class="hidden"
+        accept=".md,.txt,.docx,.xlsx">
+    </div>
+    <div id="list-error" class="error hidden"></div>
+    <div id="list-ok" class="ok-msg hidden"></div>
+    <div id="folder-line" class="muted" style="margin-bottom:8px;"></div>
+    <div class="card" style="padding:4px 0;">
+      <div id="note-list"></div>
+      <div id="note-empty" class="empty hidden">还没有笔记，点右上角新建一条吧。</div>
+    </div>
+  </section>
+
+  <!-- 回收站 -->
+  <section id="view-trash" class="hidden">
+    <div class="toolbar">
+      <button class="btn ghost" id="btn-trash-back" type="button">← 返回列表</button>
+      <button class="btn danger" id="btn-trash-empty" type="button">清空回收站</button>
+    </div>
+    <div id="trash-error" class="error hidden"></div>
+    <div class="card" style="padding:4px 0;">
+      <div id="trash-list"></div>
+      <div id="trash-empty" class="empty hidden">回收站是空的。</div>
+    </div>
+    <p class="muted">删进回收站的笔记可以恢复；清空回收站会彻底删除，找不回来。</p>
+  </section>
+
+  <!-- 设置 -->
+  <section id="view-settings" class="hidden">
+    <div class="toolbar">
+      <button class="btn ghost" id="btn-settings-back" type="button">← 返回列表</button>
+    </div>
+    <div id="settings-error" class="error hidden"></div>
+    <div id="settings-ok" class="ok-msg hidden"></div>
+    <div class="card">
+      <h2>笔记文件夹</h2>
+      <div class="field">
+        <label for="notes-folder">笔记文件夹（留空 = 应用数据目录下的 notes/）</label>
+        <input type="text" id="notes-folder" placeholder="/vol1/1000/备忘">
+        <div class="hint">只接受 /vol* 存储卷下已存在的文件夹；改到存储卷上时，请先在飞牛文件管理里给 cola-memo 账号该文件夹的读写权限。</div>
+      </div>
+      <div class="toolbar">
+        <button class="btn ghost" id="btn-browse" type="button">浏览…</button>
+        <button class="btn" id="btn-save-folder" type="button">保存</button>
+      </div>
+      <div id="browse-box" class="hidden">
+        <div class="browse-crumb" id="browse-crumb"></div>
+        <ul class="browse-list" id="browse-list"></ul>
+        <div class="toolbar" style="margin-top:8px;">
+          <button class="btn ghost small" id="btn-browse-up" type="button">↑ 上一级</button>
+          <button class="btn small" id="btn-browse-use" type="button">就用这个文件夹</button>
+        </div>
+      </div>
+      <div id="folder-status" class="muted"></div>
+    </div>
+    <div class="card">
+      <h2>修改账号密码</h2>
+      <div class="field">
+        <label for="pw-current">当前密码</label>
+        <input type="password" id="pw-current" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="pw-new-user">新账号（留空则不改账号）</label>
+        <input type="text" id="pw-new-user" autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="pw-new">新密码</label>
+        <input type="password" id="pw-new" autocomplete="new-password">
+      </div>
+      <button class="btn" id="btn-change-pw" type="button">保存新账号密码</button>
+    </div>
+    <div class="card">
+      <h2>账号</h2>
+      <button class="btn ghost" id="btn-logout" type="button">退出登录</button>
+      <p class="muted" id="version-line"></p>
+    </div>
+  </section>
+
+</main>
+<script src="/static/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+</script>
+</body>
+</html>
